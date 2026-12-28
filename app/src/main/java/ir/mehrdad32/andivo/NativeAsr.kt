@@ -2,7 +2,6 @@ package ir.mehrdad32.andivo
 
 import android.content.Context
 import org.json.JSONArray
-import java.io.File
 
 object NativeAsr {
     @Volatile private var initialized = false
@@ -40,8 +39,7 @@ object NativeAsr {
                     }
                 }
             } catch (_: Exception) {
-                // Preserve a diagnostic returned by native code.
-                if (line.startsWith("ERROR:")) return line.removePrefix("ERROR:")
+                if (line.startsWith("ERROR:")) return "ERROR:$line"
             }
         }
         return output.toString().trim()
