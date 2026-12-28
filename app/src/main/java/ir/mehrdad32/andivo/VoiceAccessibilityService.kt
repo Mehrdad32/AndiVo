@@ -108,10 +108,13 @@ class VoiceAccessibilityService : AccessibilityService() {
         }.also { overlayParams = it }
         params.width = size
         params.height = size
-        params.x = x.coerceIn(0, max(0, screenWidth - size))
-        params.y = y.coerceIn(0, max(0, screenHeight - size))
+        val alreadyAttached = view.parent != null
+        if (!alreadyAttached) {
+            params.x = x.coerceIn(0, max(0, screenWidth - size))
+            params.y = y.coerceIn(0, max(0, screenHeight - size))
+        }
         try {
-            if (view.parent == null) wm.addView(view, params) else wm.updateViewLayout(view, params)
+            if (!alreadyAttached) wm.addView(view, params) else wm.updateViewLayout(view, params)
         } catch (_: Exception) { }
     }
 
