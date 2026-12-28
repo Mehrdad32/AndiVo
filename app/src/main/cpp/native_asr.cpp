@@ -3,6 +3,7 @@
 #include <tinyasr.h>
 #include <tinylid.h>
 
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -106,9 +107,7 @@ Java_ir_mehrdad32_andivo_NativeAsr_nativeTranscribe(
     float probability = 0.0f;
     const int detected = tinylid_detect(
         g_lid, detect_audio, detect_count, "fa,en", language, sizeof(language), &probability);
-    if (detected == 1 && probability >= 0.20f) {
-        // TinyASR accepts one language per recognition. TinyLID chooses the dominant spoken language.
-    } else {
+    if (detected != 1 || probability < 0.20f) {
         std::snprintf(language, sizeof(language), "%s", "fa");
     }
 
