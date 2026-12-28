@@ -13,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout AndiVo
         uses: actions/checkout@v4
@@ -46,11 +48,12 @@ jobs:
           echo "AR_aarch64_linux_android=$AR_aarch64_linux_android" >> "$GITHUB_ENV"
           cargo build --manifest-path native/tinyasr/Cargo.toml --target aarch64-linux-android --release --features c-api
       - name: Prepare persistent APK signing key
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_SIGNING_KEY == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/andivo-release.jks"
+          test -s "$RUNNER_TEMP/andivo-release.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/andivo-release.jks" >> "$GITHUB_ENV"
       - name: Build APKs
         env:
@@ -59,7 +62,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleDebug
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+          if [ "$HAS_SIGNING_KEY" = "true" ]; then
             gradle --no-daemon :app:assembleRelease
           fi
       - name: Upload debug APK
@@ -70,7 +73,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload signed release APK
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_SIGNING_KEY == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: AndiVo-release-arm64
