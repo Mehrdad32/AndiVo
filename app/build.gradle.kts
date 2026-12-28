@@ -33,9 +33,11 @@ android {
         }
     }
 
+    val signingKeyPath = System.getenv("ANDROID_KEYSTORE_PATH")
+
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+            val keystorePath = signingKeyPath
             storeFile = if (keystorePath.isNullOrBlank()) file("missing-release-key.jks") else file(keystorePath)
             storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("ANDROID_KEY_ALIAS")
@@ -45,11 +47,15 @@ android {
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("release")
+            if (!signingKeyPath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (!signingKeyPath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
