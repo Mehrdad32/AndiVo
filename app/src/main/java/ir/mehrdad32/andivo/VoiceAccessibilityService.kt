@@ -1,10 +1,7 @@
 package ir.mehrdad32.andivo
 
 import android.accessibilityservice.AccessibilityService
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -17,9 +14,9 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.Toast
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -30,14 +27,11 @@ class VoiceAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var overlay: LinearLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
-    private var statusView: TextView? = null
-    private var waveform: WaveformView? = null
-    private var micButton: Button? = null
+    private var micButton: ImageButton? = null
     @Volatile private var recording = false
     @Volatile private var recorder: AudioRecord? = null
     private var audioThread: Thread? = null
     private val audio = ArrayList<Float>(16000 * 30)
-    private var lastImeBounds = Rect()
     private var isTranscribing = false
 
     override fun onServiceConnected() {
@@ -71,7 +65,6 @@ class VoiceAccessibilityService : AccessibilityService() {
                 if (ime != null) {
                     val bounds = Rect()
                     ime.getBoundsInScreen(bounds)
-                    lastImeBounds = bounds
                     showOverlay(bounds)
                 } else if (!recording && !isTranscribing) {
                     hideOverlay()
@@ -86,24 +79,24 @@ class VoiceAccessibilityService : AccessibilityService() {
     private fun showOverlay(imeBounds: Rect) {
         val wm = windowManager ?: return
         val bar = overlay ?: createOverlay().also { overlay = it }
-        val height = dp(52)
-        val y = max(0, imeBounds.top - height)
+        val size = dp(56)
+        val y = max(0, imeBounds.top - size - dp(8))
         val params = overlayParams ?: WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            height,
+            size,
+            size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
         }.also { overlayParams = it }
 
         params.y = y
-        params.width = resources.displayMetrics.widthPixels
-        params.height = height
+        params.width = size
+        params.height = size
         try {
             if (bar.parent == null) wm.addView(bar, params) else wm.updateViewLayout(bar, params)
         } catch (_: Exception) {
@@ -114,29 +107,23 @@ class VoiceAccessibilityService : AccessibilityService() {
     private fun createOverlay(): LinearLayout {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            setBackgroundColor(0xF21B2433.toInt())
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFF168B62.toInt())
+            }
             elevation = dp(8).toFloat()
+            contentDescription = "AndiVo voice typing"
         }
-        statusView = TextView(this).apply {
-            text = "AndiVo آماده است"
-            textSize = 13f
-            setTextColor(0xFFFFFFFF.toInt())
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        waveform = WaveformView(this).apply { visibility = View.GONE }
-        micButton = Button(this).apply {
-            text = "🎙"
-            textSize = 19f
-            isAllCaps = false
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF168B62.toInt())
+        micButton = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_mic)
+            contentDescription = "شروع ضبط گفتار"
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
             setOnClickListener { toggleRecording() }
         }
-        container.addView(statusView, LinearLayout.LayoutParams(0, -1, 1f))
-        container.addView(waveform, LinearLayout.LayoutParams(dp(104), -1))
-        container.addView(micButton, LinearLayout.LayoutParams(dp(58), -1))
+        container.addView(micButton, LinearLayout.LayoutParams(-1, -1))
         return container
     }
 
@@ -192,8 +179,8 @@ class VoiceAccessibilityService : AccessibilityService() {
         synchronized(audio) { audio.clear() }
         recorder = record
         recording = true
-        waveform?.visibility = View.VISIBLE
-        micButton?.text = "■"
+        micButton?.setImageResource(R.drawable.ic_stop)
+        micButton?.contentDescription = "توقف ضبط گفتار"
         setStatus("در حال شنیدن...")
         record.startRecording()
 
@@ -229,10 +216,9 @@ class VoiceAccessibilityService : AccessibilityService() {
         recorder?.release()
         recorder = null
         micButton?.isEnabled = false
-        micButton?.text = "…"
+        micButton?.setImageResource(R.drawable.ic_stop)
         setStatus("در حال تبدیل گفتار به متن...")
-        waveform?.visibility = View.VISIBLE
-        val captured = synchronized(audio) { audio.toFloatArray() }
+                val captured = synchronized(audio) { audio.toFloatArray() }
         isTranscribing = true
         worker.execute {
             val result = try {
@@ -246,8 +232,8 @@ class VoiceAccessibilityService : AccessibilityService() {
             main.post {
                 isTranscribing = false
                 micButton?.isEnabled = true
-                micButton?.text = "🎙"
-                waveform?.visibility = View.GONE
+                micButton?.setImageResource(R.drawable.ic_mic)
+                micButton?.contentDescription = "شروع ضبط گفتار"
                 if (result.startsWith("ERROR:")) {
                     setStatus(result.removePrefix("ERROR:"))
                 } else if (result.isBlank()) {
@@ -297,42 +283,9 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     private fun setStatus(message: String) {
-        statusView?.text = message
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private class WaveformView(context: android.content.Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF38D996.toInt()
-            strokeWidth = dpStatic(context, 3).toFloat()
-            strokeCap = Paint.Cap.ROUND
-        }
-        @Volatile private var level = 0.08f
-        private val bars = FloatArray(17) { 0.1f }
-
-        fun setLevel(value: Float) {
-            level = (value * 8f).coerceIn(0.08f, 1f)
-            invalidate()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val center = height / 2f
-            val step = width.toFloat() / (bars.size + 1)
-            for (i in bars.indices) {
-                val envelope = 0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(i * 0.72 + System.nanoTime() / 180_000_000.0)).toFloat()
-                bars[i] = (level * envelope).coerceIn(0.08f, 1f)
-                val half = max(dpStatic(context, 3).toFloat(), bars[i] * height * 0.42f)
-                val x = step * (i + 1)
-                canvas.drawLine(x, center - half, x, center + half, paint)
-            }
-            if (visibility == View.VISIBLE) postInvalidateDelayed(90)
-        }
-
-        companion object {
-            private fun dpStatic(context: android.content.Context, value: Int) =
-                (value * context.resources.displayMetrics.density).toInt()
-        }
-    }
 }
