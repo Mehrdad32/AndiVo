@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="drag_start_x" type="id"/>
+    <item name="drag_start_y" type="id"/>
+    <item name="drag_origin_x" type="id"/>
+    <item name="drag_origin_y" type="id"/>
+    <item name="drag_moved" type="id"/>
+</resources>
