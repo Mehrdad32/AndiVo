@@ -1,0 +1,59 @@
+# AndiVo
+
+**Offline Persian + English voice typing overlay for Android.**
+
+AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung Keyboard, or any other IME. It uses an Android Accessibility Service to show a microphone control above the currently visible software keyboard.
+
+## Prototype scope
+
+- Detect the on-screen input method window.
+- Display a compact AndiVo microphone bar above the keyboard using TYPE_ACCESSIBILITY_OVERLAY.
+- Capture mono 16 kHz audio locally.
+- Detect the dominant spoken language (Persian or English) with TinyLID.
+- Transcribe on-device with TinyASR and the en-fa model.
+- Insert the result into the focused editable accessibility node, preserving the current selection when the target supports ACTION_SET_TEXT.
+
+This is an experimental prototype. Android apps can restrict accessibility text actions, and secure/password fields are intentionally excluded. The initial language detector chooses one language per recording; mixed Persian-English code-switching inside one sentence is not yet guaranteed.
+
+## First run
+
+1. Install the debug APK on an ARM64 Android phone.
+2. Open AndiVo and grant microphone permission.
+3. Tap Download offline models. The first download needs internet; transcription after download is offline.
+4. Enable AndiVo voice button in Android Accessibility settings.
+5. Open any app, focus a normal text field, and open your existing keyboard.
+6. Tap the AndiVo microphone button above the keyboard to start recording. Tap again to stop and insert the transcription.
+
+The app downloads and decompresses these files into private app storage:
+
+- en-fa.tzf.gz
+- silero_vad.onnx.gz
+- tinylid.bin.gz
+
+Audio is not uploaded. The model files remain in the app's private storage.
+
+## Build
+
+The GitHub Actions workflow builds the TinyASR Rust static library for arm64-v8a, then packages the Android debug APK. Download the AndiVo-debug-arm64 artifact from the latest successful workflow run.
+
+Local prerequisites: JDK 17, Android SDK/NDK 27.2.12479018, CMake 3.22.1, Gradle 8.9, Rust stable with the aarch64-linux-android target.
+
+Commands:
+
+    git clone https://github.com/Mehrdad32/AndiVo.git
+    cd AndiVo
+    git clone --depth 1 https://github.com/dkaraush/tinyasr.git native/tinyasr
+    rustup target add aarch64-linux-android
+    cargo build --manifest-path native/tinyasr/Cargo.toml --target aarch64-linux-android --release --features c-api
+    gradle :app:assembleDebug
+
+## Technical notes
+
+- The overlay is an Accessibility overlay, not a regular TYPE_APPLICATION_OVERLAY; regular application overlays are placed below the IME.
+- Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Support therefore depends on the target app and editor implementation.
+- TinyASR accepts one language per recognition. TinyLID selects either fa or en for the whole recording in this prototype.
+- The model is GPL-3.0-or-later. See the upstream TinyASR project at https://github.com/dkaraush/tinyasr and model repository at https://huggingface.co/TelegramMessenger/TinyASR.
+
+## Project status
+
+Prototype 0.1.0 — build and device validation required. The first test should focus on overlay placement and text insertion across Gboard, Xiaomi Keyboard, and at least one third-party app.
