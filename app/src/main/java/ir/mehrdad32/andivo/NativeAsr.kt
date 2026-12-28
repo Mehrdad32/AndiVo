@@ -39,7 +39,7 @@ object NativeAsr {
                     }
                 }
             } catch (_: Exception) {
-                if (line.startsWith("ERROR:")) return "ERROR:$line"
+                if (line.startsWith("ERROR:")) return line
             }
         }
         return output.toString().trim()
