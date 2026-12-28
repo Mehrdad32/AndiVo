@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AndiVo</string>
+    <string name="accessibility_description">Displays an optional voice typing control above the on-screen keyboard and inserts locally transcribed speech into the focused text field.</string>
+</resources>
