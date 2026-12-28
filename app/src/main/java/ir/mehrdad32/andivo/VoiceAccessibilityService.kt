@@ -1,7 +1,12 @@
 package ir.mehrdad32.andivo
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -9,29 +14,31 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import android.widget.ImageButton
-import android.widget.LinearLayout
 import android.widget.Toast
 import java.util.concurrent.Executors
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class VoiceAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var windowManager: WindowManager? = null
-    private var overlay: LinearLayout? = null
+    private var control: VoiceControlView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
-    private var micButton: ImageButton? = null
     @Volatile private var recording = false
     @Volatile private var recorder: AudioRecord? = null
     private var audioThread: Thread? = null
-    private val audio = ArrayList<Float>(16000 * 30)
+    private val audio = ArrayList<Float>(16_000 * 30)
     private var isTranscribing = false
+    private val prefs by lazy { getSharedPreferences("floating_control", Context.MODE_PRIVATE) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -77,61 +84,85 @@ class VoiceAccessibilityService : AccessibilityService() {
 
     private fun showOverlay(imeBounds: Rect) {
         val wm = windowManager ?: return
-        val bar = overlay ?: createOverlay().also { overlay = it }
+        val view = control ?: VoiceControlView(this).also {
+            control = it
+            it.setOnTouchListener(createDragListener())
+        }
         val size = dp(56)
-        val y = max(0, imeBounds.top - size - dp(8))
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val hasSavedPosition = prefs.contains("x") && prefs.contains("y")
+        val x = if (hasSavedPosition) prefs.getInt("x", screenWidth - size - dp(12))
+                else screenWidth - size - dp(12)
+        val y = if (hasSavedPosition) prefs.getInt("y", imeBounds.top - size - dp(8))
+                else imeBounds.top - size - dp(8)
         val params = overlayParams ?: WindowManager.LayoutParams(
-            size,
-            size,
+            size, size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(12)
+            gravity = Gravity.TOP or Gravity.LEFT
         }.also { overlayParams = it }
-
-        params.y = y
         params.width = size
         params.height = size
-        try {
-            if (bar.parent == null) wm.addView(bar, params) else wm.updateViewLayout(bar, params)
-        } catch (_: Exception) {
-            // The accessibility service may reconnect while the window is being removed.
+        val alreadyAttached = view.parent != null
+        if (!alreadyAttached) {
+            params.x = x.coerceIn(0, max(0, screenWidth - size))
+            params.y = y.coerceIn(0, max(0, screenHeight - size))
         }
+        try {
+            if (!alreadyAttached) wm.addView(view, params) else wm.updateViewLayout(view, params)
+        } catch (_: Exception) { }
     }
 
-    private fun createOverlay(): LinearLayout {
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xFF168B62.toInt())
+    private fun createDragListener() = View.OnTouchListener { view, event ->
+        val wm = windowManager ?: return@OnTouchListener false
+        val params = overlayParams ?: return@OnTouchListener false
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                view.setTag(R.id.drag_start_x, event.rawX)
+                view.setTag(R.id.drag_start_y, event.rawY)
+                view.setTag(R.id.drag_origin_x, params.x)
+                view.setTag(R.id.drag_origin_y, params.y)
+                view.setTag(R.id.drag_moved, false)
+                true
             }
-            elevation = dp(8).toFloat()
-            contentDescription = "AndiVo voice typing"
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - (view.getTag(R.id.drag_start_x) as Float)
+                val dy = event.rawY - (view.getTag(R.id.drag_start_y) as Float)
+                if (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop ||
+                    (view.getTag(R.id.drag_moved) as Boolean)) {
+                    view.setTag(R.id.drag_moved, true)
+                    val width = resources.displayMetrics.widthPixels
+                    val height = resources.displayMetrics.heightPixels
+                    params.x = ((view.getTag(R.id.drag_origin_x) as Int) + dx.toInt()).coerceIn(0, max(0, width - dp(56)))
+                    params.y = ((view.getTag(R.id.drag_origin_y) as Int) + dy.toInt()).coerceIn(0, max(0, height - dp(56)))
+                    try { wm.updateViewLayout(view, params) } catch (_: Exception) { }
+                }
+                true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (view.getTag(R.id.drag_moved) as? Boolean == true) {
+                    prefs.edit().putInt("x", params.x).putInt("y", params.y).apply()
+                } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    toggleRecording()
+                }
+                true
+            }
+            else -> true
         }
-        micButton = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_mic)
-            contentDescription = "شروع ضبط گفتار"
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            setPadding(0, 0, 0, 0)
-            background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
-            setOnClickListener { toggleRecording() }
-        }
-        container.addView(micButton, LinearLayout.LayoutParams(-1, -1))
-        return container
     }
 
     private fun hideOverlay() {
-        val view = overlay ?: return
+        val view = control ?: return
         try {
             if (view.parent != null) windowManager?.removeView(view)
         } catch (_: Exception) { }
-        overlay = null
+        control = null
         overlayParams = null
     }
 
@@ -178,25 +209,37 @@ class VoiceAccessibilityService : AccessibilityService() {
         synchronized(audio) { audio.clear() }
         recorder = record
         recording = true
-        micButton?.setImageResource(R.drawable.ic_stop)
-        micButton?.contentDescription = "توقف ضبط گفتار"
+        control?.setRecording(true)
         setStatus("در حال شنیدن...")
-        record.startRecording()
+        try {
+            record.startRecording()
+        } catch (e: Exception) {
+            recording = false
+            recorder = null
+            record.release()
+            control?.setRecording(false)
+            setStatus("شروع ضبط ناموفق بود: ${e.message}")
+            return
+        }
 
         audioThread = Thread {
             val buffer = ShortArray(1024)
             while (recording) {
-                val count = try {
-                    record.read(buffer, 0, buffer.size)
-                } catch (_: Exception) { -1 }
+                val count = try { record.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
                 if (count <= 0) break
+                var sumSquares = 0.0
                 synchronized(audio) {
                     for (i in 0 until count) {
                         val sample = buffer[i] / 32768f
                         audio.add(sample)
+                        sumSquares += sample * sample
                     }
                 }
-                if (audio.size >= 16_000 * 90) {
+                val rms = sqrt(sumSquares / count).toFloat()
+                val visualLevel = (rms * 5.0f).coerceIn(0f, 1f)
+                main.post { if (recording) control?.setAudioLevel(visualLevel) }
+                val reachedLimit = synchronized(audio) { audio.size >= 16_000 * 90 }
+                if (reachedLimit) {
                     main.post { if (recording) stopAndTranscribe() }
                     break
                 }
@@ -210,8 +253,8 @@ class VoiceAccessibilityService : AccessibilityService() {
         try { recorder?.stop() } catch (_: Exception) { }
         recorder?.release()
         recorder = null
-        micButton?.isEnabled = false
-        micButton?.setImageResource(R.drawable.ic_stop)
+        control?.setRecording(false)
+        control?.setTranscribing(true)
         setStatus("در حال تبدیل گفتار به متن...")
         val captured = synchronized(audio) { audio.toFloatArray() }
         isTranscribing = true
@@ -226,9 +269,7 @@ class VoiceAccessibilityService : AccessibilityService() {
             }
             main.post {
                 isTranscribing = false
-                micButton?.isEnabled = true
-                micButton?.setImageResource(R.drawable.ic_mic)
-                micButton?.contentDescription = "شروع ضبط گفتار"
+                control?.setTranscribing(false)
                 if (result.startsWith("ERROR:")) {
                     setStatus(result.removePrefix("ERROR:"))
                 } else if (result.isBlank()) {
@@ -247,6 +288,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         try { recorder?.stop() } catch (_: Exception) { }
         recorder?.release()
         recorder = null
+        control?.setRecording(false)
         synchronized(audio) { audio.clear() }
     }
 
@@ -282,4 +324,77 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private class VoiceControlView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val circle = RectF()
+        private var recording = false
+        private var transcribing = false
+        private var level = 0f
+
+        fun setRecording(value: Boolean) {
+            recording = value
+            if (!value) level = 0f
+            contentDescription = if (value) "در حال ضبط؛ برای توقف لمس کن، برای جابجایی بکش" else "شروع ضبط گفتار؛ برای جابجایی بکش"
+            invalidate()
+        }
+
+        fun setTranscribing(value: Boolean) {
+            transcribing = value
+            invalidate()
+        }
+
+        fun setAudioLevel(value: Float) {
+            level = value.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val cx = w / 2f
+            val cy = h / 2f
+            val radius = min(w, h) * 0.48f
+            paint.color = if (transcribing) 0xFF64748B.toInt() else if (recording) 0xFFE05252.toInt() else 0xFF168B62.toInt()
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, cy, radius, paint)
+
+            if (recording) {
+                paint.color = android.graphics.Color.WHITE
+                paint.strokeWidth = w * 0.055f
+                paint.strokeCap = Paint.Cap.ROUND
+                val scales = floatArrayOf(0.42f, 0.68f, 1.0f, 0.68f, 0.42f)
+                val gap = w * 0.105f
+                for (i in scales.indices) {
+                    val barHeight = w * (0.12f + 0.56f * level * scales[i])
+                    val x = cx + (i - 2) * gap
+                    canvas.drawLine(x, cy - barHeight / 2f, x, cy + barHeight / 2f, paint)
+                }
+            } else if (transcribing) {
+                paint.color = android.graphics.Color.WHITE
+                paint.strokeWidth = w * 0.07f
+                paint.strokeCap = Paint.Cap.ROUND
+                canvas.drawLine(cx - w * 0.18f, cy, cx + w * 0.18f, cy, paint)
+                canvas.drawLine(cx, cy - w * 0.18f, cx, cy + w * 0.18f, paint)
+            } else {
+                paint.color = android.graphics.Color.WHITE
+                paint.strokeWidth = w * 0.07f
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.style = Paint.Style.STROKE
+                val mic = RectF(cx - w * 0.12f, cy - w * 0.25f, cx + w * 0.12f, cy + w * 0.10f)
+                canvas.drawRoundRect(mic, w * 0.12f, w * 0.12f, paint)
+                val path = Path().apply {
+                    moveTo(cx - w * 0.23f, cy - w * 0.02f)
+                    cubicTo(cx - w * 0.23f, cy + w * 0.23f, cx + w * 0.23f, cy + w * 0.23f, cx + w * 0.23f, cy - w * 0.02f)
+                    moveTo(cx, cy + w * 0.22f)
+                    lineTo(cx, cy + w * 0.34f)
+                    moveTo(cx - w * 0.13f, cy + w * 0.34f)
+                    lineTo(cx + w * 0.13f, cy + w * 0.34f)
+                }
+                canvas.drawPath(path, paint)
+                paint.style = Paint.Style.FILL
+            }
+        }
+    }
 }
