@@ -45,8 +45,19 @@ jobs:
           echo "CC_aarch64_linux_android=$CC_aarch64_linux_android" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$AR_aarch64_linux_android" >> "$GITHUB_ENV"
           cargo build --manifest-path native/tinyasr/Cargo.toml --target aarch64-linux-android --release --features c-api
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Prepare persistent APK signing key
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/andivo-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/andivo-release.jks" >> "$GITHUB_ENV"
+      - name: Build APKs
+        run: |
+          gradle --no-daemon :app:assembleDebug
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            gradle --no-daemon :app:assembleRelease
+          fi
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -54,3 +65,11 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Upload signed release APK
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AndiVo-release-arm64
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
