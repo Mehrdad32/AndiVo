@@ -19,7 +19,6 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import java.util.concurrent.Executors
 import kotlin.math.max
-import kotlin.math.sqrt
 
 class VoiceAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
@@ -191,16 +190,12 @@ class VoiceAccessibilityService : AccessibilityService() {
                     record.read(buffer, 0, buffer.size)
                 } catch (_: Exception) { -1 }
                 if (count <= 0) break
-                var sum = 0.0
                 synchronized(audio) {
                     for (i in 0 until count) {
                         val sample = buffer[i] / 32768f
                         audio.add(sample)
-                        sum += sample * sample
                     }
                 }
-                val level = sqrt(sum / count).toFloat()
-                main.post { waveform?.setLevel(level) }
                 if (audio.size >= 16_000 * 90) {
                     main.post { if (recording) stopAndTranscribe() }
                     break
@@ -218,7 +213,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         micButton?.isEnabled = false
         micButton?.setImageResource(R.drawable.ic_stop)
         setStatus("در حال تبدیل گفتار به متن...")
-                val captured = synchronized(audio) { audio.toFloatArray() }
+        val captured = synchronized(audio) { audio.toFloatArray() }
         isTranscribing = true
         worker.execute {
             val result = try {
@@ -287,5 +282,4 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
 }
