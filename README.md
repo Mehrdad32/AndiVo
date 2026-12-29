@@ -8,6 +8,8 @@ AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung K
 
 - Detect the on-screen input method window.
 - Display a compact AndiVo microphone control above the keyboard using TYPE_ACCESSIBILITY_OVERLAY.
+- Drag the control anywhere on screen; its position is saved across keyboard sessions and app restarts.
+- Show a live seven-bar equalizer driven by RMS/peak levels measured from captured PCM audio.
 - Keep the control stable across short IME window transitions and retry transient overlay attachment failures.
 - Capture mono 16 kHz audio locally.
 - Detect the dominant spoken language (Persian or English) with TinyLID.
@@ -23,7 +25,7 @@ This is an experimental prototype. Android apps can restrict accessibility text 
 3. Tap Download offline models. The first download needs internet; transcription after download is offline.
 4. Enable AndiVo voice button in Android Accessibility settings.
 5. Open any app, focus a normal text field and open your existing keyboard.
-6. Look for the round green AndiVo microphone button immediately above the keyboard. Tap once to start recording; tap again to stop and insert the transcription.
+6. Look for the round green AndiVo microphone button immediately above the keyboard. Tap once to start recording; the equalizer responds to the live microphone signal. Tap again to stop and insert the transcription. Drag the green control to reposition it; the location is remembered.
 
 The app downloads and decompresses these files into private app storage:
 
@@ -60,4 +62,4 @@ Commands:
 
 ## Project status
 
-Prototype 0.1.1 — overlay reliability update; still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
+Prototype 0.1.2 — adds PCM-driven live equalizer and a movable, position-persistent microphone overlay; still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
