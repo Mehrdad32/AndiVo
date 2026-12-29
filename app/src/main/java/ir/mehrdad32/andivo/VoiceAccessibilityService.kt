@@ -39,6 +39,8 @@ class VoiceAccessibilityService : AccessibilityService() {
         private const val POSITION_INITIALIZED = "initialized"
         private const val POSITION_X = "x"
         private const val POSITION_Y = "y"
+        private val OVERLAY_LOCK = Any()
+        @Volatile private var activeService: VoiceAccessibilityService? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -46,6 +48,7 @@ class VoiceAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var overlay: FrameLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
+    private var overlayAdded = false
     private var micButton: ImageButton? = null
     private var equalizerView: EqualizerView? = null
     private var lastImeBounds: Rect? = null
@@ -73,8 +76,34 @@ class VoiceAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        synchronized(OVERLAY_LOCK) {
+            val previous = activeService
+            if (previous != null && previous !== this) {
+                Log.w(TAG, "Replacing stale accessibility service instance")
+                previous.releaseForReplacement()
+            }
+            activeService = this
+        }
         main.removeCallbacks(keyboardPoll)
         main.post(keyboardPoll)
+        Log.i(TAG, "Accessibility service connected; this instance owns the overlay")
+    }
+
+    private fun releaseForReplacement() {
+        main.removeCallbacks(keyboardPoll)
+        main.removeCallbacks(eventScan)
+        eventScanPending = false
+        stopRecordingAndDiscard()
+        hideOverlay()
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        releaseForReplacement()
+        synchronized(OVERLAY_LOCK) {
+            if (activeService === this) activeService = null
+        }
+        Log.i(TAG, "Accessibility service unbound")
+        return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -85,20 +114,19 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        main.removeCallbacks(keyboardPoll)
-        main.removeCallbacks(eventScan)
-        eventScanPending = false
+        if (activeService !== this) return
         stopRecordingAndDiscard()
         hideOverlay()
+        Log.w(TAG, "Accessibility service interrupted; overlay removed")
     }
 
     override fun onDestroy() {
-        main.removeCallbacks(keyboardPoll)
-        main.removeCallbacks(eventScan)
-        eventScanPending = false
-        stopRecordingAndDiscard()
-        hideOverlay()
+        releaseForReplacement()
+        synchronized(OVERLAY_LOCK) {
+            if (activeService === this) activeService = null
+        }
         worker.shutdownNow()
+        Log.i(TAG, "Accessibility service destroyed")
         super.onDestroy()
     }
 
@@ -107,6 +135,7 @@ class VoiceAccessibilityService : AccessibilityService() {
      * the IME is being recreated must not immediately remove the user's microphone button.
      */
     private fun scanKeyboard() {
+        if (activeService !== this) return
         val imeBounds = try {
             findInputMethodBounds()
         } catch (e: Exception) {
@@ -153,6 +182,7 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     private fun showOverlay(imeBounds: Rect) {
+        if (activeService !== this) return
         val wm = windowManager ?: return
         val bar = overlay ?: createOverlay().also { overlay = it }
         val size = dp(56)
@@ -191,16 +221,24 @@ class VoiceAccessibilityService : AccessibilityService() {
         if (wasClamped) persistOverlayPosition()
 
         try {
-            if (bar.isAttachedToWindow) wm.updateViewLayout(bar, params) else wm.addView(bar, params)
+            if (overlayAdded) {
+                wm.updateViewLayout(bar, params)
+            } else {
+                wm.addView(bar, params)
+                overlayAdded = true
+                Log.i(TAG, "Overlay attached")
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "Unable to display the microphone overlay.", e)
-            try {
-                if (bar.isAttachedToWindow) wm.removeViewImmediate(bar)
-            } catch (_: Exception) { }
-            overlay = null
-            overlayParams = null
-            micButton = null
-            equalizerView = null
+            Log.e(TAG, "Overlay attach/update failed (trackedAttached=" + overlayAdded +
+                ", viewAttached=" + bar.isAttachedToWindow + ")", e)
+            if (bar.isAttachedToWindow) overlayAdded = true
+            else {
+                overlayAdded = false
+                overlay = null
+                overlayParams = null
+                micButton = null
+                equalizerView = null
+            }
         }
     }
 
@@ -360,12 +398,22 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     private fun hideOverlay() {
-        val view = overlay ?: return
+        val view = overlay
+        if (view == null) {
+            overlayAdded = false
+            return
+        }
         try {
-            if (view.isAttachedToWindow) windowManager?.removeViewImmediate(view)
+            if (overlayAdded || view.isAttachedToWindow) {
+                windowManager?.removeViewImmediate(view)
+                Log.i(TAG, "Overlay detached")
+            }
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Overlay was already detached", e)
         } catch (e: Exception) {
-            Log.w(TAG, "Unable to remove the microphone overlay cleanly.", e)
+            Log.e(TAG, "Unable to remove the microphone overlay cleanly", e)
         } finally {
+            overlayAdded = false
             overlay = null
             overlayParams = null
             micButton = null
@@ -495,6 +543,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         setStatus("در حال تبدیل گفتار به متن...")
 
         val captured = synchronized(audio) { audio.toFloatArray() }
+        val focusedTarget = captureFocusedInput()
         isTranscribing = true
         renderOverlayState()
         worker.execute {
@@ -508,22 +557,30 @@ class VoiceAccessibilityService : AccessibilityService() {
             }
 
             main.post {
-                isTranscribing = false
-                renderOverlayState()
+                try {
+                    if (activeService !== this) return@post
+                    isTranscribing = false
+                    renderOverlayState()
 
-                if (result.startsWith("ERROR:")) {
-                    setStatus(result.removePrefix("ERROR:"))
-                } else if (result.isBlank()) {
-                    setStatus("متنی تشخیص داده نشد")
-                } else {
-                    val inserted = insertAtFocusedField(result)
-                    setStatus(
-                        if (inserted) "متن درج شد ✓"
-                        else "متن آماده بود، اما فیلد فعال قابل ویرایش نیست"
-                    )
+                    if (result.startsWith("ERROR:")) {
+                        Log.e(TAG, "Transcription failed: " + result.removePrefix("ERROR:"))
+                        setStatus(result.removePrefix("ERROR:"))
+                    } else if (result.isBlank()) {
+                        Log.w(TAG, "Transcription returned an empty result")
+                        setStatus("متنی تشخیص داده نشد")
+                    } else {
+                        val inserted = insertAtFocusedField(result, focusedTarget)
+                        Log.i(TAG, "Transcription completed: chars=" + result.length + ", inserted=" + inserted)
+                        setStatus(
+                            if (inserted) "متن درج شد ✓"
+                            else "متن آماده بود، اما فیلد فعال قابل ویرایش نیست"
+                        )
+                    }
+                    scanKeyboard()
+                } finally {
+                    focusedTarget?.recycle()
+                    synchronized(audio) { audio.clear() }
                 }
-                synchronized(audio) { audio.clear() }
-                scanKeyboard()
             }
         }
     }
@@ -539,10 +596,47 @@ class VoiceAccessibilityService : AccessibilityService() {
         synchronized(audio) { audio.clear() }
     }
 
-    private fun insertAtFocusedField(transcript: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (!node.isEditable || node.isPassword) return false
+    private fun captureFocusedInput(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: run {
+            Log.w(TAG, "No active window while capturing input focus")
+            return null
+        }
+        val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (node == null) Log.w(TAG, "No focused input node at stop-recording time")
+        else Log.i(TAG, "Captured focused input: editable=" + node.isEditable +
+            ", password=" + node.isPassword + ", class=" + node.className)
+        root.recycle()
+        return node
+    }
+
+    private fun insertAtFocusedField(
+        transcript: String,
+        capturedNode: AccessibilityNodeInfo?
+    ): Boolean {
+        val node = try {
+            if (capturedNode != null && capturedNode.refresh() && capturedNode.isEditable && !capturedNode.isPassword) {
+                capturedNode
+            } else {
+                val root = rootInActiveWindow
+                val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                root?.recycle()
+                focused
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Captured input node became unavailable; resolving current focus", e)
+            val root = rootInActiveWindow
+            val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            root?.recycle()
+            focused
+        } ?: run {
+            Log.w(TAG, "No editable focused input node available for insertion")
+            return false
+        }
+        if (!node.isEditable || node.isPassword) {
+            Log.w(TAG, "Focused node rejected: editable=" + node.isEditable + ", password=" + node.isPassword)
+            if (node !== capturedNode) node.recycle()
+            return false
+        }
 
         val old = node.text?.toString().orEmpty()
         val start = node.textSelectionStart.takeIf { it >= 0 } ?: old.length
@@ -554,6 +648,7 @@ class VoiceAccessibilityService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined)
         }
         val changed = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        Log.i(TAG, "ACTION_SET_TEXT returned " + changed)
 
         if (changed) {
             val cursor = left.length + transcript.length
@@ -565,6 +660,7 @@ class VoiceAccessibilityService : AccessibilityService() {
                 }
             )
         }
+        if (node !== capturedNode) node.recycle()
         return changed
     }
 

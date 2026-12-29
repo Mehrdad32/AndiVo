@@ -55,11 +55,11 @@ Commands:
 - The overlay is an Accessibility overlay, not a regular TYPE_APPLICATION_OVERLAY; regular application overlays are placed below the IME.
 - Window scanning runs on an independent polling loop as well as a throttled accessibility-event callback.
 - A short grace period protects against transient IME window hand-offs. Window-query failures no longer cause the microphone control to be hidden immediately.
-- Overlay attachment and removal failures are logged under the AndiVoOverlay tag for diagnosis.
+- Overlay ownership is guarded across service instances; attachment and removal are tracked explicitly and lifecycle events are logged under the AndiVoOverlay tag. Focused input is captured before transcription and refreshed before insertion to reduce focus-loss races.
 - Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Support therefore depends on the target app and editor implementation.
 - TinyASR accepts one language per recognition. TinyLID selects either fa or en for the whole recording in this prototype.
 - The model is GPL-3.0-or-later. See the upstream TinyASR project at https://github.com/dkaraush/tinyasr and model repository at https://huggingface.co/TelegramMessenger/TinyASR.
 
 ## Project status
 
-Prototype 0.1.2 — adds PCM-driven live equalizer and a movable, position-persistent microphone overlay; still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
+Prototype 0.1.3 — hardens overlay ownership and lifecycle cleanup, and captures the focused input before transcription to reduce intermittent insertion failures. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
