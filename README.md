@@ -7,7 +7,8 @@ AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung K
 ## Prototype scope
 
 - Detect the on-screen input method window.
-- Display a compact AndiVo microphone bar above the keyboard using TYPE_ACCESSIBILITY_OVERLAY.
+- Display a compact AndiVo microphone control above the keyboard using TYPE_ACCESSIBILITY_OVERLAY.
+- Keep the control stable across short IME window transitions and retry transient overlay attachment failures.
 - Capture mono 16 kHz audio locally.
 - Detect the dominant spoken language (Persian or English) with TinyLID.
 - Transcribe on-device with TinyASR and the en-fa model.
@@ -21,8 +22,8 @@ This is an experimental prototype. Android apps can restrict accessibility text 
 2. Open AndiVo and grant microphone permission.
 3. Tap Download offline models. The first download needs internet; transcription after download is offline.
 4. Enable AndiVo voice button in Android Accessibility settings.
-5. Open any app, focus a normal text field, and open your existing keyboard.
-6. Tap the AndiVo microphone button above the keyboard to start recording. Tap again to stop and insert the transcription.
+5. Open any app, focus a normal text field and open your existing keyboard.
+6. Look for the round green AndiVo microphone button immediately above the keyboard. Tap once to start recording; tap again to stop and insert the transcription.
 
 The app downloads and decompresses these files into private app storage:
 
@@ -50,10 +51,13 @@ Commands:
 ## Technical notes
 
 - The overlay is an Accessibility overlay, not a regular TYPE_APPLICATION_OVERLAY; regular application overlays are placed below the IME.
+- Window scanning runs on an independent polling loop as well as a throttled accessibility-event callback.
+- A short grace period protects against transient IME window hand-offs. Window-query failures no longer cause the microphone control to be hidden immediately.
+- Overlay attachment and removal failures are logged under the AndiVoOverlay tag for diagnosis.
 - Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Support therefore depends on the target app and editor implementation.
 - TinyASR accepts one language per recognition. TinyLID selects either fa or en for the whole recording in this prototype.
 - The model is GPL-3.0-or-later. See the upstream TinyASR project at https://github.com/dkaraush/tinyasr and model repository at https://huggingface.co/TelegramMessenger/TinyASR.
 
 ## Project status
 
-Prototype 0.1.0 — build and device validation required. The first test should focus on overlay placement and text insertion across Gboard, Xiaomi Keyboard, and at least one third-party app.
+Prototype 0.1.1 — overlay reliability update; still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
