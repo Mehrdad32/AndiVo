@@ -1,6 +1,9 @@
 package ir.mehrdad32.andivo
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -35,6 +39,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         private const val KEYBOARD_POLL_MS = 500L
         private const val EVENT_SCAN_DELAY_MS = 70L
         private const val IME_MISS_GRACE_MS = 1_200L
+        private const val OVERLAY_ANIMATION_MS = 260L
         private const val POSITION_PREFS = "overlay_position"
         private const val POSITION_INITIALIZED = "initialized"
         private const val POSITION_X = "x"
@@ -49,6 +54,10 @@ class VoiceAccessibilityService : AccessibilityService() {
     private var overlay: FrameLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var overlayAdded = false
+    private var overlayAnimator: ValueAnimator? = null
+    private var overlayExiting = false
+    private var targetOverlayX = 0
+    private var targetOverlayY = 0
     private var micButton: ImageButton? = null
     private var equalizerView: EqualizerView? = null
     private var lastImeBounds: Rect? = null
@@ -94,7 +103,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         main.removeCallbacks(eventScan)
         eventScanPending = false
         stopRecordingAndDiscard()
-        hideOverlay()
+        hideOverlay(animate = false)
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
@@ -116,7 +125,7 @@ class VoiceAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         if (activeService !== this) return
         stopRecordingAndDiscard()
-        hideOverlay()
+        hideOverlay(animate = false)
         Log.w(TAG, "Accessibility service interrupted; overlay removed")
     }
 
@@ -213,26 +222,45 @@ class VoiceAccessibilityService : AccessibilityService() {
         val maxX = (resources.displayMetrics.widthPixels - size).coerceAtLeast(0)
         val maxY = (resources.displayMetrics.heightPixels - size).coerceAtLeast(0)
         val minY = dp(8).coerceAtMost(maxY)
-        val boundedX = params.x.coerceIn(0, maxX)
-        val boundedY = params.y.coerceIn(minY, maxY)
-        val wasClamped = boundedX != params.x || boundedY != params.y
-        params.x = boundedX
-        params.y = boundedY
-        if (wasClamped) persistOverlayPosition()
+        val desiredX = if (overlayAdded) targetOverlayX else params.x
+        val desiredY = if (overlayAdded) targetOverlayY else params.y
+        val boundedX = desiredX.coerceIn(0, maxX)
+        val boundedY = desiredY.coerceIn(minY, maxY)
+        val wasClamped = boundedX != desiredX || boundedY != desiredY
+        targetOverlayX = boundedX
+        targetOverlayY = boundedY
+        if (wasClamped) {
+            params.x = boundedX
+            params.y = boundedY
+            persistOverlayPosition()
+        }
 
         try {
-            if (overlayAdded) {
-                wm.updateViewLayout(bar, params)
-            } else {
+            if (!overlayAdded) {
+                val entry = offscreenPositionForNearestCorner(boundedX, boundedY, size)
+                params.x = entry.first
+                params.y = entry.second
+                bar.alpha = 0f
                 wm.addView(bar, params)
                 overlayAdded = true
-                Log.i(TAG, "Overlay attached")
+                Log.i(TAG, "Overlay attached; entering from nearest corner")
+                animateOverlayTo(boundedX, boundedY, removeAtEnd = false)
+            } else if (overlayExiting) {
+                cancelOverlayAnimation()
+                animateOverlayTo(boundedX, boundedY, removeAtEnd = false)
+            } else if (overlayAnimator == null) {
+                params.x = boundedX
+                params.y = boundedY
+                wm.updateViewLayout(bar, params)
             }
+            // If an entrance animation is already running, let it finish without
+            // restarting it on every keyboard poll.
         } catch (e: Exception) {
             Log.e(TAG, "Overlay attach/update failed (trackedAttached=" + overlayAdded +
                 ", viewAttached=" + bar.isAttachedToWindow + ")", e)
             if (bar.isAttachedToWindow) overlayAdded = true
             else {
+                cancelOverlayAnimation()
                 overlayAdded = false
                 overlay = null
                 overlayParams = null
@@ -240,6 +268,82 @@ class VoiceAccessibilityService : AccessibilityService() {
                 equalizerView = null
             }
         }
+    }
+
+    /**
+     * Convert the saved RIGHT/TOP gravity coordinates to the nearest physical
+     * screen corner, then return a fully off-screen RIGHT/TOP layout position.
+     */
+    private fun offscreenPositionForNearestCorner(x: Int, y: Int, size: Int): Pair<Int, Int> {
+        val width = resources.displayMetrics.widthPixels
+        val height = resources.displayMetrics.heightPixels
+        val centerX = width - size - x + size / 2f
+        val centerY = y + size / 2f
+        val nearestX = if (centerX <= width / 2f) width else -size
+        val nearestY = if (centerY <= height / 2f) -size else height
+        return nearestX to nearestY
+    }
+
+    private fun cancelOverlayAnimation() {
+        val current = overlayAnimator ?: return
+        overlayAnimator = null
+        overlayExiting = false
+        current.cancel()
+    }
+
+    private fun animateOverlayTo(targetX: Int, targetY: Int, removeAtEnd: Boolean) {
+        val view = overlay ?: return
+        val params = overlayParams ?: return
+        val wm = windowManager ?: return
+        cancelOverlayAnimation()
+
+        val startX = params.x
+        val startY = params.y
+        val startAlpha = view.alpha
+        val endAlpha = if (removeAtEnd) 0f else 1f
+        val animator = ValueAnimator.ofFloat(0f, 1f)
+        overlayAnimator = animator
+        overlayExiting = removeAtEnd
+        animator.duration = OVERLAY_ANIMATION_MS
+        animator.interpolator = AccelerateDecelerateInterpolator()
+        animator.addUpdateListener { animation ->
+            if (overlayAnimator !== animator || !overlayAdded) return@addUpdateListener
+            val fraction = animation.animatedValue as Float
+            params.x = (startX + (targetX - startX) * fraction).toInt()
+            params.y = (startY + (targetY - startY) * fraction).toInt()
+            view.alpha = startAlpha + (endAlpha - startAlpha) * fraction
+            try {
+                wm.updateViewLayout(view, params)
+            } catch (e: Exception) {
+                Log.w(TAG, "Overlay animation frame could not update the window", e)
+            }
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            private var cancelled = false
+
+            override fun onAnimationCancel(animation: Animator) {
+                cancelled = true
+            }
+
+            override fun onAnimationEnd(animation: Animator) {
+                if (overlayAnimator !== animator) return
+                overlayAnimator = null
+                if (removeAtEnd && !cancelled) {
+                    removeOverlayNow()
+                } else if (!cancelled) {
+                    params.x = targetX
+                    params.y = targetY
+                    view.alpha = 1f
+                    overlayExiting = false
+                    try {
+                        wm.updateViewLayout(view, params)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not finalize overlay entrance position", e)
+                    }
+                }
+            }
+        })
+        animator.start()
     }
 
     private fun createOverlay(): FrameLayout {
@@ -281,12 +385,17 @@ class VoiceAccessibilityService : AccessibilityService() {
         container.setOnTouchListener { touchedView, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    downOffsetX = overlayParams?.x ?: 0
-                    downOffsetY = overlayParams?.y ?: 0
-                    dragging = false
-                    true
+                    if (overlayAnimator != null) {
+                        dragging = false
+                        true
+                    } else {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        downOffsetX = overlayParams?.x ?: 0
+                        downOffsetY = overlayParams?.y ?: 0
+                        dragging = false
+                        true
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val deltaX = (event.rawX - downRawX).toInt()
@@ -301,6 +410,8 @@ class VoiceAccessibilityService : AccessibilityService() {
                             val minY = dp(8).coerceAtMost(maxY)
                             currentParams.x = (downOffsetX - deltaX).coerceIn(0, maxX)
                             currentParams.y = (downOffsetY + deltaY).coerceIn(minY, maxY)
+                            targetOverlayX = currentParams.x
+                            targetOverlayY = currentParams.y
                             try {
                                 manager.updateViewLayout(touchedView, currentParams)
                             } catch (e: Exception) {
@@ -311,7 +422,8 @@ class VoiceAccessibilityService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) persistOverlayPosition() else touchedView.performClick()
+                    if (dragging) persistOverlayPosition()
+                    else if (overlayAnimator == null) touchedView.performClick()
                     dragging = false
                     true
                 }
@@ -397,14 +509,31 @@ class VoiceAccessibilityService : AccessibilityService() {
         private fun dp(value: Float): Float = value * resources.displayMetrics.density
     }
 
-    private fun hideOverlay() {
+    private fun hideOverlay(animate: Boolean = true) {
         val view = overlay
         if (view == null) {
+            cancelOverlayAnimation()
             overlayAdded = false
             return
         }
+        if (!animate || !overlayAdded) {
+            cancelOverlayAnimation()
+            removeOverlayNow()
+            return
+        }
+        if (recording || isTranscribing || overlayExiting) return
+
+        val size = overlayParams?.width ?: dp(56)
+        val exit = offscreenPositionForNearestCorner(targetOverlayX, targetOverlayY, size)
+        Log.i(TAG, "Overlay exiting toward nearest corner")
+        animateOverlayTo(exit.first, exit.second, removeAtEnd = true)
+    }
+
+    private fun removeOverlayNow() {
+        cancelOverlayAnimation()
+        val view = overlay
         try {
-            if (overlayAdded || view.isAttachedToWindow) {
+            if (view != null && (overlayAdded || view.isAttachedToWindow)) {
                 windowManager?.removeViewImmediate(view)
                 Log.i(TAG, "Overlay detached")
             }
@@ -414,6 +543,7 @@ class VoiceAccessibilityService : AccessibilityService() {
             Log.e(TAG, "Unable to remove the microphone overlay cleanly", e)
         } finally {
             overlayAdded = false
+            overlayExiting = false
             overlay = null
             overlayParams = null
             micButton = null
