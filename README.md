@@ -9,7 +9,7 @@ AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung K
 - Detect the on-screen input method window.
 - Display a compact AndiVo microphone control above the keyboard using TYPE_ACCESSIBILITY_OVERLAY.
 - Drag the control anywhere on screen; its position is saved across keyboard sessions and app restarts.
-- Animate the control in from, and out toward, the nearest screen corner without changing its saved position.
+- Animate the control in from, and out toward, the nearest screen edge without changing its saved position.
 - Show a live seven-bar equalizer driven by RMS/peak levels measured from captured PCM audio.
 - Keep the control stable across short IME window transitions and retry transient overlay attachment failures.
 - Capture mono 16 kHz audio locally.
@@ -57,11 +57,11 @@ Commands:
 - Window scanning runs on an independent polling loop as well as a throttled accessibility-event callback.
 - A short grace period protects against transient IME window hand-offs. Window-query failures no longer cause the microphone control to be hidden immediately.
 - Overlay ownership is guarded across service instances; attachment and removal are tracked explicitly and lifecycle events are logged under the AndiVoOverlay tag. Focused input is captured before transcription and refreshed before insertion to reduce focus-loss races.
-- Overlay entrance and exit use short slide/fade animations toward the nearest physical screen corner; animation coordinates are temporary and do not overwrite the persisted drag position.
+- Overlay entrance and exit use 100 ms slide/fade animations from/to the nearest physical screen edge; animation coordinates are temporary and do not overwrite the persisted drag position.
 - Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Support therefore depends on the target app and editor implementation.
 - TinyASR accepts one language per recognition. TinyLID selects either fa or en for the whole recording in this prototype.
 - The model is GPL-3.0-or-later. See the upstream TinyASR project at https://github.com/dkaraush/tinyasr and model repository at https://huggingface.co/TelegramMessenger/TinyASR.
 
 ## Project status
 
-Prototype 0.1.4 — animates the movable microphone overlay in from and out toward its nearest screen corner while preserving the user's saved position. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
+Prototype 0.1.5 — animates the movable microphone overlay in from and out toward its nearest screen edge in 100 ms while preserving the user's saved position. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.

@@ -39,7 +39,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         private const val KEYBOARD_POLL_MS = 500L
         private const val EVENT_SCAN_DELAY_MS = 70L
         private const val IME_MISS_GRACE_MS = 1_200L
-        private const val OVERLAY_ANIMATION_MS = 260L
+        private const val OVERLAY_ANIMATION_MS = 100L
         private const val POSITION_PREFS = "overlay_position"
         private const val POSITION_INITIALIZED = "initialized"
         private const val POSITION_X = "x"
@@ -237,13 +237,13 @@ class VoiceAccessibilityService : AccessibilityService() {
 
         try {
             if (!overlayAdded) {
-                val entry = offscreenPositionForNearestCorner(boundedX, boundedY, size)
+                val entry = offscreenPositionForNearestEdge(boundedX, boundedY, size)
                 params.x = entry.first
                 params.y = entry.second
                 bar.alpha = 0f
                 wm.addView(bar, params)
                 overlayAdded = true
-                Log.i(TAG, "Overlay attached; entering from nearest corner")
+                Log.i(TAG, "Overlay attached; entering from nearest screen edge")
                 animateOverlayTo(boundedX, boundedY, removeAtEnd = false)
             } else if (overlayExiting) {
                 cancelOverlayAnimation()
@@ -271,17 +271,29 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Convert the saved RIGHT/TOP gravity coordinates to the nearest physical
-     * screen corner, then return a fully off-screen RIGHT/TOP layout position.
+     * Select the nearest physical screen edge. RIGHT/TOP gravity means:
+     * x=width moves fully beyond the left edge, x=-size beyond the right;
+     * y=-size moves above the top edge, y=height below the bottom.
+     * The coordinate parallel to the selected edge stays at the saved position.
      */
-    private fun offscreenPositionForNearestCorner(x: Int, y: Int, size: Int): Pair<Int, Int> {
+    private fun offscreenPositionForNearestEdge(x: Int, y: Int, size: Int): Pair<Int, Int> {
         val width = resources.displayMetrics.widthPixels
         val height = resources.displayMetrics.heightPixels
         val centerX = width - size - x + size / 2f
         val centerY = y + size / 2f
-        val nearestX = if (centerX <= width / 2f) width else -size
-        val nearestY = if (centerY <= height / 2f) -size else height
-        return nearestX to nearestY
+
+        val distances = floatArrayOf(
+            centerX,                 // left
+            width - centerX,         // right
+            centerY,                 // top
+            height - centerY         // bottom
+        )
+        return when (distances.indices.minByOrNull { distances[it] } ?: 0) {
+            0 -> width to y
+            1 -> -size to y
+            2 -> x to -size
+            else -> x to height
+        }
     }
 
     private fun cancelOverlayAnimation() {
@@ -528,8 +540,8 @@ class VoiceAccessibilityService : AccessibilityService() {
         if (recording || isTranscribing || overlayExiting) return
 
         val size = overlayParams?.width ?: dp(56)
-        val exit = offscreenPositionForNearestCorner(targetOverlayX, targetOverlayY, size)
-        Log.i(TAG, "Overlay exiting toward nearest corner")
+        val exit = offscreenPositionForNearestEdge(targetOverlayX, targetOverlayY, size)
+        Log.i(TAG, "Overlay exiting toward nearest screen edge")
         animateOverlayTo(exit.first, exit.second, removeAtEnd = true)
     }
 
