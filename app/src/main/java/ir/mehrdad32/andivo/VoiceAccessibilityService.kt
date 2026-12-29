@@ -381,23 +381,23 @@ class VoiceAccessibilityService : AccessibilityService() {
         var downOffsetX = 0
         var downOffsetY = 0
         var dragging = false
+        var ignoredGesture = false
 
         container.setOnTouchListener { touchedView, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (overlayAnimator != null) {
-                        dragging = false
-                        true
-                    } else {
+                    ignoredGesture = overlayAnimator != null
+                    dragging = false
+                    if (!ignoredGesture) {
                         downRawX = event.rawX
                         downRawY = event.rawY
                         downOffsetX = overlayParams?.x ?: 0
                         downOffsetY = overlayParams?.y ?: 0
-                        dragging = false
-                        true
                     }
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (ignoredGesture) return@setOnTouchListener true
                     val deltaX = (event.rawX - downRawX).toInt()
                     val deltaY = (event.rawY - downRawY).toInt()
                     if (!dragging && (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop)) dragging = true
@@ -422,14 +422,18 @@ class VoiceAccessibilityService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) persistOverlayPosition()
-                    else if (overlayAnimator == null) touchedView.performClick()
+                    if (!ignoredGesture) {
+                        if (dragging) persistOverlayPosition()
+                        else if (overlayAnimator == null) touchedView.performClick()
+                    }
                     dragging = false
+                    ignoredGesture = false
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (dragging) persistOverlayPosition()
                     dragging = false
+                    ignoredGesture = false
                     true
                 }
                 else -> true
