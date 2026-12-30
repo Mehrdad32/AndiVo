@@ -64,5 +64,4 @@ Commands:
 
 ## Project status
 
-Prototype v0.1.6 — Prevents visible input placeholders from being retained as text when inserting a transcription, while preserving real existing text and selection. Includes the 100 ms nearest-edge overlay animation from 0.1.5. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
-Release v0.1.7 - Fix placeholder text.
+Prototype v0.1.8 — Raises the silence auto-stop speech-energy threshold and requires two consecutive audio buffers to confirm speech, reducing false speech detection from low-level ambient noise. Includes configurable silence auto-stop from 0.1.7 and the placeholder-text fix from 0.1.6. Energy-based detection can still be affected by loud continuous background noise; device testing is required.

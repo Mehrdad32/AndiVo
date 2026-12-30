@@ -40,7 +40,8 @@ class VoiceAccessibilityService : AccessibilityService() {
         private const val EVENT_SCAN_DELAY_MS = 70L
         private const val IME_MISS_GRACE_MS = 1_200L
         private const val OVERLAY_ANIMATION_MS = 100L
-        private const val SPEECH_RMS_THRESHOLD = 0.012f
+        private const val SPEECH_RMS_THRESHOLD = 0.025f
+        private const val SPEECH_CONFIRMATION_BUFFERS = 2
         private const val POSITION_PREFS = "overlay_position"
         private const val POSITION_INITIALIZED = "initialized"
         private const val POSITION_X = "x"
@@ -650,6 +651,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         audioThread = Thread {
             val buffer = ShortArray(1024)
             var speechDetected = false
+            var speechCandidateBuffers = 0
             var lastSpeechAt = 0L
             while (recording) {
                 val count = try {
@@ -695,15 +697,21 @@ class VoiceAccessibilityService : AccessibilityService() {
                     val now = SystemClock.elapsedRealtime()
                     val bufferRms = sqrt(totalSumSquares / count).toFloat()
                     if (bufferRms >= SPEECH_RMS_THRESHOLD) {
-                        if (!speechDetected) {
-                            Log.i(TAG, "Speech activity detected; silence auto-stop timer started")
+                        speechCandidateBuffers++
+                        if (speechCandidateBuffers >= SPEECH_CONFIRMATION_BUFFERS) {
+                            if (!speechDetected) {
+                                Log.i(TAG, "Speech activity confirmed; silence auto-stop timer started")
+                            }
+                            speechDetected = true
+                            lastSpeechAt = now
                         }
-                        speechDetected = true
-                        lastSpeechAt = now
-                    } else if (speechDetected && now - lastSpeechAt >= autoStopSilenceMs) {
-                        Log.i(TAG, "Silence auto-stop triggered after ${autoStopSilenceMs / 1_000L} seconds")
-                        main.post { if (recording) stopAndTranscribe() }
-                        break
+                    } else {
+                        speechCandidateBuffers = 0
+                        if (speechDetected && now - lastSpeechAt >= autoStopSilenceMs) {
+                            Log.i(TAG, "Silence auto-stop triggered after ${autoStopSilenceMs / 1_000L} seconds")
+                            main.post { if (recording) stopAndTranscribe() }
+                            break
+                        }
                     }
                 }
             }
