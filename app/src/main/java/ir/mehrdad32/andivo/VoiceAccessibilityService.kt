@@ -784,7 +784,15 @@ class VoiceAccessibilityService : AccessibilityService() {
             return false
         }
 
-        val old = node.text?.toString().orEmpty()
+        val reportedText = node.text?.toString().orEmpty()
+        val hintText = node.hintText?.toString()
+        val isShowingPlaceholder = node.isShowingHintText ||
+            (hintText.isNotEmpty() && reportedText == hintText)
+        val old = if (isShowingPlaceholder) "" else reportedText
+        if (isShowingPlaceholder) {
+            Log.i(TAG, "Ignoring placeholder text in focused input; hintVisible=" +
+                node.isShowingHintText + ", hintMatched=" + (reportedText == hintText))
+        }
         val start = node.textSelectionStart.takeIf { it >= 0 } ?: old.length
         val end = node.textSelectionEnd.takeIf { it >= 0 } ?: start
         val left = old.substring(0, start.coerceIn(0, old.length))

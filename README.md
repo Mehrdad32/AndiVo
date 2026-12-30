@@ -15,7 +15,7 @@ AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung K
 - Capture mono 16 kHz audio locally.
 - Detect the dominant spoken language (Persian or English) with TinyLID.
 - Transcribe on-device with TinyASR and the en-fa model.
-- Insert the result into the focused editable accessibility node, preserving the current selection when the target supports ACTION_SET_TEXT.
+- Insert the result into the focused editable accessibility node, preserving the current selection when the target supports ACTION_SET_TEXT and excluding placeholder text from the existing field content.
 
 This is an experimental prototype. Android apps can restrict accessibility text actions, and secure/password fields are intentionally excluded. The initial language detector chooses one language per recording; mixed Persian-English code-switching inside one sentence is not yet guaranteed.
 
@@ -58,10 +58,10 @@ Commands:
 - A short grace period protects against transient IME window hand-offs. Window-query failures no longer cause the microphone control to be hidden immediately.
 - Overlay ownership is guarded across service instances; attachment and removal are tracked explicitly and lifecycle events are logged under the AndiVoOverlay tag. Focused input is captured before transcription and refreshed before insertion to reduce focus-loss races.
 - Overlay entrance and exit use 100 ms slide/fade animations from/to the nearest physical screen edge; animation coordinates are temporary and do not overwrite the persisted drag position.
-- Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Support therefore depends on the target app and editor implementation.
+- Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Placeholder text is excluded using AccessibilityNodeInfo hint metadata before preserving and replacing the actual field content. Support therefore depends on the target app and editor implementation.
 - TinyASR accepts one language per recognition. TinyLID selects either fa or en for the whole recording in this prototype.
 - The model is GPL-3.0-or-later. See the upstream TinyASR project at https://github.com/dkaraush/tinyasr and model repository at https://huggingface.co/TelegramMessenger/TinyASR.
 
 ## Project status
 
-Prototype 0.1.5 — animates the movable microphone overlay in from and out toward its nearest screen edge in 100 ms while preserving the user's saved position. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
+Prototype 0.1.6 — prevents visible input placeholders from being retained as text when inserting a transcription, while preserving real existing text and selection. Includes the 100 ms nearest-edge overlay animation from 0.1.5. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
