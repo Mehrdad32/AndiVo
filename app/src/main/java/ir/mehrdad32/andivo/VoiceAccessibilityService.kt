@@ -40,6 +40,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         private const val EVENT_SCAN_DELAY_MS = 70L
         private const val IME_MISS_GRACE_MS = 1_200L
         private const val OVERLAY_ANIMATION_MS = 100L
+        private const val SPEECH_RMS_THRESHOLD = 0.012f
         private const val POSITION_PREFS = "overlay_position"
         private const val POSITION_INITIALIZED = "initialized"
         private const val POSITION_X = "x"
@@ -626,13 +627,30 @@ class VoiceAccessibilityService : AccessibilityService() {
 
         synchronized(audio) { audio.clear() }
         recorder = record
+        val recordingPreferences = getSharedPreferences(RecordingSettings.PREFS_NAME, MODE_PRIVATE)
+        val autoStopEnabled = recordingPreferences.getBoolean(
+            RecordingSettings.KEY_AUTO_STOP_ENABLED,
+            false
+        )
+        val autoStopSilenceMs = recordingPreferences.getInt(
+            RecordingSettings.KEY_SILENCE_SECONDS,
+            RecordingSettings.DEFAULT_SILENCE_SECONDS
+        ).coerceIn(
+            RecordingSettings.MIN_SILENCE_SECONDS,
+            RecordingSettings.MAX_SILENCE_SECONDS
+        ) * 1_000L
         recording = true
         renderOverlayState()
         equalizerView?.setLevels(FloatArray(7))
-        setStatus("در حال شنیدن...")
+        setStatus(
+            if (autoStopEnabled) "در حال شنیدن... توقف خودکار پس از ${autoStopSilenceMs / 1_000L} ثانیه سکوت"
+            else "در حال شنیدن..."
+        )
 
         audioThread = Thread {
             val buffer = ShortArray(1024)
+            var speechDetected = false
+            var lastSpeechAt = 0L
             while (recording) {
                 val count = try {
                     record.read(buffer, 0, buffer.size)
@@ -643,6 +661,7 @@ class VoiceAccessibilityService : AccessibilityService() {
 
                 // Measure seven live levels directly from this PCM buffer.
                 val levels = FloatArray(7)
+                var totalSumSquares = 0.0
                 for (bar in levels.indices) {
                     val start = bar * count / levels.size
                     val end = ((bar + 1) * count / levels.size).coerceAtLeast(start + 1).coerceAtMost(count)
@@ -652,6 +671,7 @@ class VoiceAccessibilityService : AccessibilityService() {
                     for (sampleIndex in start until end) {
                         val sample = buffer[sampleIndex] / 32768f
                         sumSquares += sample * sample
+                        totalSumSquares += sample * sample
                         peak = max(peak, abs(sample))
                         samples++
                     }
@@ -669,6 +689,22 @@ class VoiceAccessibilityService : AccessibilityService() {
                 if (reachedLimit) {
                     main.post { if (recording) stopAndTranscribe() }
                     break
+                }
+
+                if (autoStopEnabled) {
+                    val now = SystemClock.elapsedRealtime()
+                    val bufferRms = sqrt(totalSumSquares / count).toFloat()
+                    if (bufferRms >= SPEECH_RMS_THRESHOLD) {
+                        if (!speechDetected) {
+                            Log.i(TAG, "Speech activity detected; silence auto-stop timer started")
+                        }
+                        speechDetected = true
+                        lastSpeechAt = now
+                    } else if (speechDetected && now - lastSpeechAt >= autoStopSilenceMs) {
+                        Log.i(TAG, "Silence auto-stop triggered after ${autoStopSilenceMs / 1_000L} seconds")
+                        main.post { if (recording) stopAndTranscribe() }
+                        break
+                    }
                 }
             }
         }.apply {
