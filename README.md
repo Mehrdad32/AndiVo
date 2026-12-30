@@ -64,4 +64,4 @@ Commands:
 
 ## Project status
 
-Prototype v0.1.8 — Raises the silence auto-stop speech-energy threshold and requires two consecutive audio buffers to confirm speech, reducing false speech detection from low-level ambient noise. Includes configurable silence auto-stop from 0.1.7 and the placeholder-text fix from 0.1.6. Energy-based detection can still be affected by loud continuous background noise; device testing is required.
+Prototype v0.1.9 — Restores the original speech-energy threshold and immediate speech detection from 0.1.7 after 0.1.8 proved too restrictive for quiet speech. Configurable silence auto-stop remains enabled optionally. Ambient-noise handling still needs a proper voice activity detector rather than a fixed RMS threshold.
