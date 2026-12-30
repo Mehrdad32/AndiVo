@@ -1,6 +1,6 @@
 # AndiVo
 
-**Offline Persian + English voice typing overlay for Android.**
+**Offline Persian + English voice typing overlay for Android based on Telegram VTT model.**
 
 AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung Keyboard, or any other IME. It uses an Android Accessibility Service to show a microphone control above the currently visible software keyboard.
 
@@ -64,4 +64,5 @@ Commands:
 
 ## Project status
 
-Prototype 0.1.6 — prevents visible input placeholders from being retained as text when inserting a transcription, while preserving real existing text and selection. Includes the 100 ms nearest-edge overlay animation from 0.1.5. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
+Prototype v0.1.6 — Prevents visible input placeholders from being retained as text when inserting a transcription, while preserving real existing text and selection. Includes the 100 ms nearest-edge overlay animation from 0.1.5. Still requires device validation across Gboard, Xiaomi Keyboard and third-party apps.
+Release v0.1.7 - Fix placeholder text.
