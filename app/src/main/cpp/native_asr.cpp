@@ -8,6 +8,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 #define LOG_TAG "AndiVoNative"
@@ -118,15 +119,34 @@ Java_ir_mehrdad32_andivo_NativeAsr_nativeTranscribe(
         return to_java(env, "ERROR:" + message);
     }
 
-    tinyasr_file_push(file, audio.data(), audio.size());
-    tinyasr_file_finish(file);
-
+    // Feed bounded chunks and drain completed pieces between pushes. This is the
+    // documented file API usage and avoids holding the entire recording in the
+    // recognizer's pending-input queue.
+    constexpr size_t kPushChunkSamples = 5 * 16'000;
     std::string output;
-    while (const char* chunk = tinyasr_file_next(file)) {
-        if (!output.empty()) output.push_back('\n');
-        output.append(chunk);
+    size_t pushed = 0;
+    auto drain_ready = [&]() {
+        while (const char* result = tinyasr_file_next(file)) {
+            if (!output.empty()) output.push_back('\n');
+            output.append(result);
+        }
+    };
+
+    while (pushed < audio.size()) {
+        const size_t count = std::min(kPushChunkSamples, audio.size() - pushed);
+        tinyasr_file_push(file, audio.data() + pushed, count);
+        pushed += count;
+        drain_ready();
     }
+
+    tinyasr_file_finish(file);
+    drain_ready();
     tinyasr_file_free(file);
+
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
+        "Transcription input: %.2f seconds, %zu samples, language=%s, speech_samples=%lld",
+        static_cast<double>(audio.size()) / 16000.0, audio.size(), language,
+        static_cast<long long>(speech_count));
 
     if (output.empty()) return to_java(env, "ERROR:No transcription returned");
     return to_java(env, output);

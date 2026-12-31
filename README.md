@@ -64,4 +64,4 @@ Commands:
 
 ## Project status
 
-Prototype v0.1.9 — Restores the original speech-energy threshold and immediate speech detection from 0.1.7 after 0.1.8 proved too restrictive for quiet speech. Configurable silence auto-stop remains enabled optionally. Ambient-noise handling still needs a proper voice activity detector rather than a fixed RMS threshold.
+Prototype v0.1.10 — Feeds recorded audio to TinyASR in 5-second chunks and drains completed transcription pieces between pushes, following the upstream file API usage. Adds duration/sample/language diagnostics to native logs. Intended to improve reliability for longer dictation; validate with 15–60 second recordings on device.
