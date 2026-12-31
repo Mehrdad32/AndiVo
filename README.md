@@ -64,4 +64,4 @@ Commands:
 
 ## Project status
 
-Prototype v0.1.10 — Feeds recorded audio to TinyASR in 5-second chunks and drains completed transcription pieces between pushes, following the upstream file API usage. Adds duration/sample/language diagnostics to native logs. Intended to improve reliability for longer dictation; validate with 15–60 second recordings on device.
+Prototype v0.1.11 — Feeds recorded audio to TinyASR in 5-second chunks and drains completed transcription pieces between pushes. Adds a persistent 1–10 speech-detection sensitivity setting for silence auto-stop; higher values detect quieter speech. The default level 6 keeps the threshold close to the previous 0.012 RMS value. Validate longer dictation and sensitivity in different noise conditions on device.

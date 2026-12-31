@@ -155,6 +155,48 @@ class MainActivity : ComponentActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
+
+        val initialSensitivity = preferences.getInt(
+            RecordingSettings.KEY_SPEECH_SENSITIVITY,
+            RecordingSettings.DEFAULT_SPEECH_SENSITIVITY
+        ).coerceIn(
+            RecordingSettings.MIN_SPEECH_SENSITIVITY,
+            RecordingSettings.MAX_SPEECH_SENSITIVITY
+        )
+        val sensitivityLabel = TextView(this).apply {
+            textSize = 14f
+            setPadding(0, dp(12), 0, 0)
+        }
+        val sensitivitySeekBar = SeekBar(this).apply {
+            max = RecordingSettings.MAX_SPEECH_SENSITIVITY - RecordingSettings.MIN_SPEECH_SENSITIVITY
+            progress = initialSensitivity - RecordingSettings.MIN_SPEECH_SENSITIVITY
+        }
+        fun updateSensitivityLabel(sensitivity: Int) {
+            val digits = sensitivity.toString().map { "۰۱۲۳۴۵۶۷۸۹"[it.digitToInt()] }.joinToString("")
+            sensitivityLabel.text = "حساسیت تشخیص گفتار: $digits از ۱۰"
+        }
+        updateSensitivityLabel(initialSensitivity)
+        root.addView(sensitivityLabel)
+        root.addView(sensitivitySeekBar, LinearLayout.LayoutParams(-1, dp(36)))
+        root.addView(TextView(this).apply {
+            text = "حساسیت بیشتر، صداهای ضعیف‌تر را هم گفتار تشخیص می‌دهد؛ در محیط‌های پرسروصدا مقدار کمتر را امتحان کن."
+            textSize = 12f
+            setTextColor(0xFF667085.toInt())
+            setPadding(0, 0, 0, dp(8))
+        })
+        sensitivitySeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val sensitivity = progress + RecordingSettings.MIN_SPEECH_SENSITIVITY
+                updateSensitivityLabel(sensitivity)
+                if (fromUser) {
+                    preferences.edit()
+                        .putInt(RecordingSettings.KEY_SPEECH_SENSITIVITY, sensitivity)
+                        .apply()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
     }
 
     private fun actionButton(label: String, action: () -> Unit) =

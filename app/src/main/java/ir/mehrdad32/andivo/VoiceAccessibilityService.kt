@@ -40,7 +40,6 @@ class VoiceAccessibilityService : AccessibilityService() {
         private const val EVENT_SCAN_DELAY_MS = 70L
         private const val IME_MISS_GRACE_MS = 1_200L
         private const val OVERLAY_ANIMATION_MS = 100L
-        private const val SPEECH_RMS_THRESHOLD = 0.012f
         private const val POSITION_PREFS = "overlay_position"
         private const val POSITION_INITIALIZED = "initialized"
         private const val POSITION_X = "x"
@@ -639,6 +638,15 @@ class VoiceAccessibilityService : AccessibilityService() {
             RecordingSettings.MIN_SILENCE_SECONDS,
             RecordingSettings.MAX_SILENCE_SECONDS
         ) * 1_000L
+        val speechSensitivity = recordingPreferences.getInt(
+            RecordingSettings.KEY_SPEECH_SENSITIVITY,
+            RecordingSettings.DEFAULT_SPEECH_SENSITIVITY
+        ).coerceIn(
+            RecordingSettings.MIN_SPEECH_SENSITIVITY,
+            RecordingSettings.MAX_SPEECH_SENSITIVITY
+        )
+        val speechRmsThreshold = RecordingSettings.speechRmsThreshold(speechSensitivity)
+        Log.i(TAG, "Speech detection sensitivity=$speechSensitivity, RMS threshold=$speechRmsThreshold")
         recording = true
         renderOverlayState()
         equalizerView?.setLevels(FloatArray(7))
@@ -694,7 +702,7 @@ class VoiceAccessibilityService : AccessibilityService() {
                 if (autoStopEnabled) {
                     val now = SystemClock.elapsedRealtime()
                     val bufferRms = sqrt(totalSumSquares / count).toFloat()
-                    if (bufferRms >= SPEECH_RMS_THRESHOLD) {
+                    if (bufferRms >= speechRmsThreshold) {
                         if (!speechDetected) {
                             Log.i(TAG, "Speech activity detected; silence auto-stop timer started")
                         }
