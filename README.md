@@ -1,67 +1,106 @@
 # AndiVo
 
-**Offline Persian + English voice typing overlay for Android based on Telegram VTT model.**
+**Offline Persian and English voice typing for Android.**
 
-AndiVo is not a keyboard and does not replace Gboard, Xiaomi Keyboard, Samsung Keyboard, or any other IME. It uses an Android Accessibility Service to show a microphone control above the currently visible software keyboard.
+AndiVo adds a floating microphone control above your existing Android keyboard. It records speech locally, transcribes it on-device, and inserts the result into the focused text field.
 
-## Prototype scope
+AndiVo is **not a keyboard (IME)** and does not replace Gboard, Xiaomi Keyboard, Samsung Keyboard, or another input method. It uses an Android Accessibility Service to display and operate the floating control.
 
-- Detect the on-screen input method window.
-- Display a compact AndiVo microphone control above the keyboard using TYPE_ACCESSIBILITY_OVERLAY.
-- Drag the control anywhere on screen; its position is saved across keyboard sessions and app restarts.
-- Animate the control in from, and out toward, the nearest screen edge without changing its saved position.
-- Show a live seven-bar equalizer driven by RMS/peak levels measured from captured PCM audio.
-- Keep the control stable across short IME window transitions and retry transient overlay attachment failures.
-- Capture mono 16 kHz audio locally.
-- Detect the dominant spoken language (Persian or English) with TinyLID.
-- Transcribe on-device with TinyASR and the en-fa model.
-- Insert the result into the focused editable accessibility node, preserving the current selection when the target supports ACTION_SET_TEXT and excluding placeholder text from the existing field content.
+## Features
 
-This is an experimental prototype. Android apps can restrict accessibility text actions, and secure/password fields are intentionally excluded. The initial language detector chooses one language per recording; mixed Persian-English code-switching inside one sentence is not yet guaranteed.
+- Offline Persian and English speech recognition with TinyASR.
+- Automatic language selection between Persian and English using TinyLID.
+- Floating microphone control displayed above the software keyboard.
+- Drag-and-drop positioning; the selected position is saved across sessions.
+- Short slide/fade animations from the nearest screen edge.
+- Live seven-bar audio equalizer driven by microphone input levels.
+- Optional automatic stop after a configurable period of silence.
+- Adjustable speech-detection sensitivity (1–10).
+- Text insertion into the currently focused editable accessibility node, where the target app supports the required accessibility actions.
+- Local audio processing; recorded audio is not uploaded.
 
-## First run
+## Requirements and first-time setup
 
-1. Install the debug APK on an ARM64 Android phone.
+1. Install the ARM64 Android debug APK.
 2. Open AndiVo and grant microphone permission.
-3. Tap Download offline models. The first download needs internet; transcription after download is offline.
-4. Enable AndiVo voice button in Android Accessibility settings.
-5. Open any app, focus a normal text field and open your existing keyboard.
-6. Look for the round green AndiVo microphone button immediately above the keyboard. Tap once to start recording; the equalizer responds to the live microphone signal. Tap again to stop and insert the transcription. Drag the green control to reposition it; the location is remembered.
+3. Tap **Download offline models**. Internet access is required for this initial download only.
+4. Enable **AndiVo voice button** in Android Accessibility settings.
+5. Open an app, focus a regular text field, and show your preferred keyboard.
+6. Tap the AndiVo microphone button above the keyboard to start recording. Tap it again to stop and insert the transcription.
+7. Drag the floating control to change its position; AndiVo remembers it.
 
-The app downloads and decompresses these files into private app storage:
+The following model files are downloaded and decompressed into AndiVo's private app storage:
 
-- en-fa.tzf.gz
-- silero_vad.onnx.gz
-- tinylid.bin.gz
+- `en-fa.tzf.gz`
+- `silero_vad.onnx.gz`
+- `tinylid.bin.gz`
 
-Audio is not uploaded. The model files remain in the app's private storage.
+After the models have been downloaded, speech recognition works offline.
 
-## Build
+## Recording settings
 
-The GitHub Actions workflow builds the TinyASR Rust static library for arm64-v8a, then packages the Android debug APK. Download the AndiVo-debug-arm64 artifact from the latest successful workflow run.
+AndiVo provides two independent controls for optional silence-based automatic stopping:
 
-Local prerequisites: JDK 17, Android SDK/NDK 27.2.12479018, CMake 3.22.1, Gradle 8.9, Rust stable with the aarch64-linux-android target.
+- **Silence duration:** choose how long silence must continue before recording stops. The default is 3 seconds.
+- **Speech sensitivity:** choose a level from 1 to 10. Higher sensitivity detects quieter sounds as speech, so the silence timer is less likely to start while quiet speech is present. In noisy environments, try a lower level.
 
-Commands:
+The default sensitivity is 6. Both settings are saved on the device.
 
-    git clone https://github.com/Mehrdad32/AndiVo.git
-    cd AndiVo
-    git clone --depth 1 https://github.com/dkaraush/tinyasr.git native/tinyasr
-    rustup target add aarch64-linux-android
-    cargo build --manifest-path native/tinyasr/Cargo.toml --target aarch64-linux-android --release --features c-api
-    gradle :app:assembleDebug
+## Build from source
 
-## Technical notes
+The GitHub Actions workflow builds the TinyASR Rust static library for `arm64-v8a` and packages the Android debug APK. Download the `AndiVo-debug-arm64` artifact from a successful workflow run:
 
-- The overlay is an Accessibility overlay, not a regular TYPE_APPLICATION_OVERLAY; regular application overlays are placed below the IME.
-- Window scanning runs on an independent polling loop as well as a throttled accessibility-event callback.
-- A short grace period protects against transient IME window hand-offs. Window-query failures no longer cause the microphone control to be hidden immediately.
-- Overlay ownership is guarded across service instances; attachment and removal are tracked explicitly and lifecycle events are logged under the AndiVoOverlay tag. Focused input is captured before transcription and refreshed before insertion to reduce focus-loss races.
-- Overlay entrance and exit use 100 ms slide/fade animations from/to the nearest physical screen edge; animation coordinates are temporary and do not overwrite the persisted drag position.
-- Text insertion uses Android accessibility actions because a third-party app cannot obtain another app's InputConnection. Placeholder text is excluded using AccessibilityNodeInfo hint metadata before preserving and replacing the actual field content. Support therefore depends on the target app and editor implementation.
-- TinyASR accepts one language per recognition. TinyLID selects either fa or en for the whole recording in this prototype.
-- The model is GPL-3.0-or-later. See the upstream TinyASR project at https://github.com/dkaraush/tinyasr and model repository at https://huggingface.co/TelegramMessenger/TinyASR.
+[GitHub Actions — Android debug build](https://github.com/Mehrdad32/AndiVo/actions/workflows/android.yml)
 
-## Project status
+### Local prerequisites
 
-Prototype v0.1.11 — Feeds recorded audio to TinyASR in 5-second chunks and drains completed transcription pieces between pushes. Adds a persistent 1–10 speech-detection sensitivity setting for silence auto-stop; higher values detect quieter speech. The default level 6 keeps the threshold close to the previous 0.012 RMS value. Validate longer dictation and sensitivity in different noise conditions on device.
+- JDK 17
+- Android SDK and NDK 27.2.12479018
+- CMake 3.22.1
+- Gradle 8.9
+- Rust stable with the `aarch64-linux-android` target
+
+### Build commands
+
+```bash
+git clone https://github.com/Mehrdad32/AndiVo.git
+cd AndiVo
+git clone --depth 1 https://github.com/dkaraush/tinyasr.git native/tinyasr
+rustup target add aarch64-linux-android
+cargo build --manifest-path native/tinyasr/Cargo.toml --target aarch64-linux-android --release --features c-api
+gradle :app:assembleDebug
+```
+
+## Technical notes and limitations
+
+- The microphone control uses `TYPE_ACCESSIBILITY_OVERLAY`, not a regular `TYPE_APPLICATION_OVERLAY`; regular application overlays are placed below the IME.
+- Window scanning uses an independent polling loop as well as a throttled accessibility-event callback. A short grace period handles transient IME window hand-offs.
+- Overlay attachment and removal are tracked across service instances. Lifecycle events are logged under the `AndiVoOverlay` tag.
+- Entrance and exit animations last 100 ms. Animation coordinates are temporary and do not overwrite the saved drag position.
+- Audio is captured as mono 16 kHz PCM. Longer recordings are passed to TinyASR in bounded 5-second chunks, with completed transcription pieces drained between pushes.
+- TinyASR accepts one recognition language per recording. TinyLID selects either Persian (`fa`) or English (`en`) for the whole recording; mixed-language code-switching within a sentence is not guaranteed.
+- Text insertion relies on Android accessibility actions because a third-party app cannot access another app's `InputConnection`. Some apps and editors restrict these actions. Secure and password fields are intentionally excluded.
+- Placeholder text is excluded using accessibility hint metadata before the actual field content is preserved and replaced.
+- This is an experimental prototype; behavior can vary between Android versions, keyboards, and target apps.
+
+### Upstream projects and model
+
+- [TinyASR](https://github.com/dkaraush/tinyasr)
+- [TinyASR en-fa model](https://huggingface.co/TelegramMessenger/TinyASR)
+
+The model is licensed under GPL-3.0-or-later. Review the upstream project and model repository for their licensing terms.
+
+## Changelog
+
+### 0.1.11
+
+- Added a persistent speech-detection sensitivity setting from 1 to 10 for silence-based automatic stopping.
+- Set the default sensitivity to 6, keeping the detection threshold close to the previous default behavior.
+- Kept speech sensitivity independent from the silence-duration setting.
+- Retained chunked TinyASR processing for longer recordings.
+
+### 0.1.10
+
+- Changed native TinyASR input handling to push recorded audio in 5-second chunks.
+- Drained available transcription output between chunk pushes and after finalization.
+- Added native diagnostics for recording duration, sample count, detected language, and speech sample count.
