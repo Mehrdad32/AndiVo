@@ -80,7 +80,7 @@ gradle :app:assembleDebug
 - Audio is captured as mono 16 kHz PCM. Longer recordings are passed to TinyASR in bounded 5-second chunks, with completed transcription pieces drained between pushes.
 - TinyASR accepts one recognition language per recording. TinyLID selects either Persian (`fa`) or English (`en`) for the whole recording; mixed-language code-switching within a sentence is not guaranteed.
 - Text insertion relies on Android accessibility actions because a third-party app cannot access another app's `InputConnection`. Some apps and editors restrict these actions. Secure and password fields are intentionally excluded.
-- Placeholder text is excluded using accessibility hint metadata before the actual field content is preserved and replaced.
+- Placeholder text is excluded using accessibility hint metadata, including when an editor reports the hint concatenated with existing field content. Selection offsets are adjusted after removing the hint prefix.
 - This is an experimental prototype; behavior can vary between Android versions, keyboards, and target apps.
 
 ### Upstream projects and model
@@ -94,6 +94,7 @@ The model is licensed under GPL-3.0-or-later. Review the upstream project and mo
 
 ### 0.1.11
 
+- Hardened placeholder handling when Android accessibility reports the hint as a prefix of the field text; preserved the remaining field content and adjusted cursor/selection offsets before insertion.
 - Added a persistent speech-detection sensitivity setting from 1 to 10 for silence-based automatic stopping.
 - Set the default sensitivity to 6, keeping the detection threshold close to the previous default behavior.
 - Kept speech sensitivity independent from the silence-duration setting.

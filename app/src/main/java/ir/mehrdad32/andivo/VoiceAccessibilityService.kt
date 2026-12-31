@@ -829,16 +829,46 @@ class VoiceAccessibilityService : AccessibilityService() {
         }
 
         val reportedText = node.text?.toString().orEmpty()
-        val hintText = node.hintText?.toString()
-        val isShowingPlaceholder = node.isShowingHintText ||
-            (!hintText.isNullOrEmpty() && reportedText == hintText)
-        val old = if (isShowingPlaceholder) "" else reportedText
-        if (isShowingPlaceholder) {
-            Log.i(TAG, "Ignoring placeholder text in focused input; hintVisible=" +
-                node.isShowingHintText + ", hintMatched=" + (reportedText == hintText))
+        val hintText = node.hintText?.toString().orEmpty()
+        val hintPrefixLength = if (
+            hintText.isNotEmpty() && reportedText.startsWith(hintText)
+        ) {
+            hintText.length
+        } else {
+            0
         }
-        val start = node.textSelectionStart.takeIf { it >= 0 } ?: old.length
-        val end = node.textSelectionEnd.takeIf { it >= 0 } ?: start
+        val isShowingPlaceholder = node.isShowingHintText || hintPrefixLength > 0
+        val old = when {
+            hintPrefixLength > 0 -> reportedText.substring(hintPrefixLength)
+            node.isShowingHintText -> ""
+            else -> reportedText
+        }
+
+        // Some editors expose the hint and the newly inserted text as one value.
+        // Remove only the metadata-confirmed hint prefix and translate selection
+        // offsets to the resulting text so existing user content stays intact.
+        val rawStart = node.textSelectionStart.takeIf { it >= 0 }
+            ?: reportedText.length
+        val rawEnd = node.textSelectionEnd.takeIf { it >= 0 } ?: rawStart
+        val start = if (hintPrefixLength > 0) {
+            (rawStart - hintPrefixLength).coerceIn(0, old.length)
+        } else if (node.isShowingHintText) {
+            0
+        } else {
+            rawStart.coerceIn(0, old.length)
+        }
+        val end = if (hintPrefixLength > 0) {
+            (rawEnd - hintPrefixLength).coerceIn(0, old.length)
+        } else if (node.isShowingHintText) {
+            0
+        } else {
+            rawEnd.coerceIn(0, old.length)
+        }
+        if (isShowingPlaceholder) {
+            Log.i(TAG, "Ignoring placeholder metadata in focused input; hintVisible=" +
+                node.isShowingHintText + ", hintPrefixLength=" + hintPrefixLength + ", " +
+                "reportedLength=" + reportedText.length + ", contentLength=" + old.length)
+        }
         val left = old.substring(0, start.coerceIn(0, old.length))
         val right = old.substring(end.coerceIn(0, old.length))
         val combined = left + transcript + right
